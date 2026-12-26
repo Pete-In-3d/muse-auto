@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.media.MediaBrowserServiceCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import com.petein3d.museauto.R
+import com.petein3d.museauto.core.AiAgent
 import com.petein3d.museauto.core.AvatarStore
 import com.petein3d.museauto.core.MuseController
 import com.petein3d.museauto.core.MuseSnapshot
@@ -30,27 +31,28 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * Android Auto MediaBrowserServiceCompat controller ("Muse Voice").
+ * Android Auto MediaBrowserServiceCompat controller ("AI Voice Auto").
  * Repurposes Android Auto's media player and steering-wheel buttons as eyes-free
- * voice controls for Meta Muse:
- *  - Custom Mic button: Start / End Muse Voice Mode
+ * controls across Meta Muse, Google Antigravity, Claude, and Gemini Live:
+ *  - Skip Next / Previous (steering wheel): Switch AI (Muse ↔ Antigravity ↔ Claude ↔ Gemini)
+ *  - Custom Mic button: Start / Hang Up voice mode for the selected AI
  *  - Play / Pause (steering wheel): Unmute / Mute microphone
  *  - Custom Bluetooth Audio button: Route / fix Car Bluetooth SCO audio
- *  - Stop: Hang up Muse Voice session
+ *  - Stop: Hang up the active AI voice session
  */
 class MuseMediaService : MediaBrowserServiceCompat() {
 
     private var mediaSession: MediaSessionCompat? = null
     private val silentLoop = SilentAudioLoop()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var artworkBitmap: Bitmap? = null
+    private val artworkCache = mutableMapOf<AiAgent, Bitmap>()
     private var initFailed = false
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         runCatching {
-            artworkBitmap = AvatarStore.loadAvatarBitmap(this)
+            reloadArtworkCache()
             ensureNotificationChannel()
 
             val session = MediaSessionCompat(this, "MuseAutoMediaSession").apply {
@@ -60,8 +62,9 @@ class MuseMediaService : MediaBrowserServiceCompat() {
             mediaSession = session
             sessionToken = session.sessionToken
 
+            MuseState.refreshPackageStatus(this)
             MuseState.update { it.copy(mediaServiceRunning = true) }
-            MuseState.log("MuseMediaService started")
+            MuseState.log("MuseMediaService started (Multi-AI mode)")
 
             serviceScope.launch {
                 MuseState.snapshot.collectLatest { snap ->
@@ -82,6 +85,7 @@ class MuseMediaService : MediaBrowserServiceCompat() {
                 ACTION_TOGGLE_MUTE -> MuseController.toggleMicMute(this)
                 ACTION_END_VOICE -> MuseController.endVoiceMode(this)
                 ACTION_ROUTE_AUDIO -> MuseController.refreshCarAudioRoute(this)
+                ACTION_NEXT_AGENT -> MuseController.cycleAgent(this, forward = true)
                 ACTION_REFRESH_ART -> refreshArtworkInternal()
             }
         }
@@ -110,23 +114,43 @@ class MuseMediaService : MediaBrowserServiceCompat() {
             return
         }
 
-        val items = mutableListOf(
-            buildPlayableItem(
-                id = MEDIA_ITEM_VOICE,
-                title = "Muse Voice Mode",
-                subtitle = "Mic = Start/End · Play/Pause = Live/Muted"
-            ),
+        val snap = MuseState.snapshot.value
+        val items = mutableListOf<MediaBrowserCompat.MediaItem>()
+
+        for (agent in AiAgent.entries) {
+            val statusSuffix = when {
+                snap.activeVoiceAgent == agent -> "Active · Tap to Hang Up"
+                snap.isInstalled(agent) -> "Tap to Start Voice · Skip = Switch AI"
+                else -> "Not Installed"
+            }
+            items.add(
+                buildPlayableItem(
+                    id = mediaIdFor(agent),
+                    title = "${agent.displayName} — Voice",
+                    subtitle = statusSuffix,
+                    artwork = artworkFor(agent)
+                )
+            )
+        }
+
+        items.add(
             buildPlayableItem(
                 id = MEDIA_ITEM_AUDIO_FIX,
                 title = "Fix Car Audio (BT SCO)",
-                subtitle = "Route Muse voice to vehicle Bluetooth mic"
-            ),
-            buildPlayableItem(
-                id = MEDIA_ITEM_HANGUP,
-                title = "Hang Up Muse",
-                subtitle = "End active Muse Voice session"
+                subtitle = "Route voice to vehicle Bluetooth mic",
+                artwork = artworkFor(snap.selectedAgent)
             )
         )
+
+        items.add(
+            buildPlayableItem(
+                id = MEDIA_ITEM_HANGUP,
+                title = "Hang Up Active AI",
+                subtitle = "End current voice session",
+                artwork = artworkFor(snap.selectedAgent)
+            )
+        )
+
         result.sendResult(items)
     }
 
@@ -144,16 +168,29 @@ class MuseMediaService : MediaBrowserServiceCompat() {
         super.onDestroy()
     }
 
+    private fun reloadArtworkCache() {
+        artworkCache.clear()
+        for (agent in AiAgent.entries) {
+            artworkCache[agent] = AvatarStore.loadAvatarBitmap(this, agent)
+        }
+    }
+
+    private fun artworkFor(agent: AiAgent): Bitmap =
+        artworkCache[agent] ?: AvatarStore.loadAvatarBitmap(this, agent).also {
+            artworkCache[agent] = it
+        }
+
     private fun buildPlayableItem(
         id: String,
         title: String,
-        subtitle: String
+        subtitle: String,
+        artwork: Bitmap
     ): MediaBrowserCompat.MediaItem {
         val desc = MediaDescriptionCompat.Builder()
             .setMediaId(id)
             .setTitle(title)
             .setSubtitle(subtitle)
-            .setIconBitmap(artworkBitmap)
+            .setIconBitmap(artwork)
             .build()
         return MediaBrowserCompat.MediaItem(desc, MediaBrowserCompat.MediaItem.FLAG_PLAYABLE)
     }
@@ -161,23 +198,27 @@ class MuseMediaService : MediaBrowserServiceCompat() {
     private fun syncSessionToState(snap: MuseSnapshot) {
         val session = mediaSession ?: return
         runCatching {
+            val agent = snap.activeVoiceAgent ?: snap.selectedAgent
+            val art = artworkFor(agent)
+            val isLive = snap.activeVoiceAgent == agent
+
             val title = when {
-                snap.voiceActive && snap.micMuted -> "Muse Voice Mode (Muted)"
-                snap.voiceActive -> "Muse Voice Mode (Live)"
-                else -> "Muse Voice Mode"
+                isLive && snap.micMuted -> "${agent.displayName} (Muted)"
+                isLive -> "${agent.displayName} (Live)"
+                else -> "${agent.displayName} — Voice"
             }
             val artist = when {
-                snap.voiceActive -> "Mic = Hang Up · Play/Pause = Live/Mute · ${snap.audioRouteLabel}"
-                else -> "Tap Mic to Talk · Play/Pause = Live/Mute"
+                isLive -> "Mic = Hang Up · Skip = Switch AI · ${snap.audioRouteLabel}"
+                else -> "Tap Mic to Talk · Skip = Switch AI · Play/Pause = Mute"
             }
 
             val metadata = MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, MEDIA_ITEM_VOICE)
+                .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, mediaIdFor(agent))
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
-                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "Muse Auto")
-                .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artworkBitmap)
-                .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, artworkBitmap)
+                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "AI Voice Auto")
+                .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, art)
+                .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, art)
                 .build()
             session.setMetadata(metadata)
 
@@ -189,8 +230,8 @@ class MuseMediaService : MediaBrowserServiceCompat() {
 
             val toggleAction = PlaybackStateCompat.CustomAction.Builder(
                 ACTION_TOGGLE_VOICE,
-                if (snap.voiceActive) "Hang Up" else "Talk to Muse",
-                if (snap.voiceActive) R.drawable.ic_call_end else R.drawable.ic_mic
+                if (isLive) "Hang Up ${agent.shortName}" else "Talk to ${agent.shortName}",
+                if (isLive) R.drawable.ic_call_end else R.drawable.ic_mic
             ).build()
 
             val audioFixAction = PlaybackStateCompat.CustomAction.Builder(
@@ -209,6 +250,8 @@ class MuseMediaService : MediaBrowserServiceCompat() {
                 PlaybackStateCompat.ACTION_PAUSE or
                 PlaybackStateCompat.ACTION_PLAY_PAUSE or
                 PlaybackStateCompat.ACTION_STOP or
+                PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
                 PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID
 
             val state = PlaybackStateCompat.Builder()
@@ -220,14 +263,14 @@ class MuseMediaService : MediaBrowserServiceCompat() {
                 .build()
             session.setPlaybackState(state)
 
-            postPhoneNotification(session, snap, title, artist)
+            postPhoneNotification(session, snap, agent, title, artist, art)
         }.onFailure { err ->
             MuseState.log("MediaSession sync error: ${err.message}")
         }
     }
 
     private fun refreshArtworkInternal() {
-        artworkBitmap = AvatarStore.loadAvatarBitmap(this)
+        reloadArtworkCache()
         syncSessionToState(MuseState.snapshot.value)
         notifyChildrenChanged(MEDIA_ROOT_ID)
     }
@@ -237,10 +280,10 @@ class MuseMediaService : MediaBrowserServiceCompat() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Muse Auto Controls",
+                "AI Voice Auto Controls",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Quick Talk, Mute, and Hang Up controls for Meta Muse"
+                description = "Quick Talk, Switch AI, Mute, and Hang Up controls"
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)
@@ -250,8 +293,10 @@ class MuseMediaService : MediaBrowserServiceCompat() {
     private fun postPhoneNotification(
         session: MediaSessionCompat,
         snap: MuseSnapshot,
+        agent: AiAgent,
         title: String,
-        subtitle: String
+        subtitle: String,
+        art: Bitmap
     ) {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         runCatching {
@@ -263,12 +308,12 @@ class MuseMediaService : MediaBrowserServiceCompat() {
             )
 
             val talkPi = serviceActionPendingIntent(ACTION_TOGGLE_VOICE, 1)
-            val mutePi = serviceActionPendingIntent(ACTION_TOGGLE_MUTE, 2)
-            val endPi = serviceActionPendingIntent(ACTION_END_VOICE, 3)
+            val switchPi = serviceActionPendingIntent(ACTION_NEXT_AGENT, 2)
+            val mutePi = serviceActionPendingIntent(ACTION_TOGGLE_MUTE, 3)
 
             val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_mic)
-                .setLargeIcon(artworkBitmap)
+                .setSmallIcon(agent.iconRes)
+                .setLargeIcon(art)
                 .setContentTitle(title)
                 .setContentText(subtitle)
                 .setContentIntent(openAppIntent)
@@ -280,14 +325,14 @@ class MuseMediaService : MediaBrowserServiceCompat() {
                     talkPi
                 )
                 .addAction(
+                    R.drawable.ic_muse_spark,
+                    "Next AI",
+                    switchPi
+                )
+                .addAction(
                     if (snap.micMuted) R.drawable.ic_mic else R.drawable.ic_mic_off,
                     if (snap.micMuted) "Unmute" else "Mute",
                     mutePi
-                )
-                .addAction(
-                    R.drawable.ic_call_end,
-                    "End",
-                    endPi
                 )
                 .setStyle(
                     MediaStyle()
@@ -314,10 +359,12 @@ class MuseMediaService : MediaBrowserServiceCompat() {
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
             silentLoop.start()
             when (mediaId) {
-                MEDIA_ITEM_VOICE -> MuseController.toggleVoiceMode(this@MuseMediaService)
                 MEDIA_ITEM_AUDIO_FIX -> MuseController.refreshCarAudioRoute(this@MuseMediaService)
                 MEDIA_ITEM_HANGUP -> MuseController.endVoiceMode(this@MuseMediaService)
-                else -> MuseController.toggleVoiceMode(this@MuseMediaService)
+                else -> {
+                    val agent = agentFromMediaId(mediaId) ?: MuseState.snapshot.value.selectedAgent
+                    MuseController.toggleVoiceMode(this@MuseMediaService, agent)
+                }
             }
         }
 
@@ -328,6 +375,14 @@ class MuseMediaService : MediaBrowserServiceCompat() {
 
         override fun onPause() {
             MuseController.setMicMuted(this@MuseMediaService, true)
+        }
+
+        override fun onSkipToNext() {
+            MuseController.cycleAgent(this@MuseMediaService, forward = true)
+        }
+
+        override fun onSkipToPrevious() {
+            MuseController.cycleAgent(this@MuseMediaService, forward = false)
         }
 
         override fun onStop() {
@@ -352,7 +407,7 @@ class MuseMediaService : MediaBrowserServiceCompat() {
 
     companion object {
         const val MEDIA_ROOT_ID = "muse_auto_root"
-        const val MEDIA_ITEM_VOICE = "muse_voice_mode"
+        const val MEDIA_ITEM_PREFIX = "ai_agent_"
         const val MEDIA_ITEM_AUDIO_FIX = "muse_audio_fix"
         const val MEDIA_ITEM_HANGUP = "muse_hangup"
 
@@ -360,6 +415,7 @@ class MuseMediaService : MediaBrowserServiceCompat() {
         const val ACTION_TOGGLE_MUTE = "com.petein3d.museauto.ACTION_TOGGLE_MUTE"
         const val ACTION_END_VOICE = "com.petein3d.museauto.ACTION_END_VOICE"
         const val ACTION_ROUTE_AUDIO = "com.petein3d.museauto.ACTION_ROUTE_AUDIO"
+        const val ACTION_NEXT_AGENT = "com.petein3d.museauto.ACTION_NEXT_AGENT"
         const val ACTION_REFRESH_ART = "com.petein3d.museauto.ACTION_REFRESH_ART"
 
         private const val CHANNEL_ID = "muse_auto_media_controls"
@@ -367,6 +423,13 @@ class MuseMediaService : MediaBrowserServiceCompat() {
 
         @Volatile
         private var instance: MuseMediaService? = null
+
+        fun mediaIdFor(agent: AiAgent): String = "$MEDIA_ITEM_PREFIX${agent.id}"
+
+        fun agentFromMediaId(mediaId: String?): AiAgent? {
+            if (mediaId == null || !mediaId.startsWith(MEDIA_ITEM_PREFIX)) return null
+            return AiAgent.fromId(mediaId.removePrefix(MEDIA_ITEM_PREFIX))
+        }
 
         fun ensureStarted(context: Context) {
             runCatching {

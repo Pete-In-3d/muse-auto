@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Muse Auto</string>
-    <string name="media_service_label">Muse Voice</string>
-    <string name="car_app_label">Muse Auto Hub</string>
-    <string name="accessibility_service_label">Muse Auto Voice Controller</string>
-    <string name="accessibility_service_description">Strictly scoped to Meta Muse (com.facebook.aura). Taps the Muse Voice Mode and End Call buttons on your behalf when triggered from Android Auto or the Muse Auto control panel. Cannot view or interact with any other app.</string>
+    <string name="media_service_label">AI Voice Auto</string>
+    <string name="car_app_label">AI Auto Hub</string>
+    <string name="accessibility_service_label">Muse Auto AI Voice Controller</string>
+    <string name="accessibility_service_description">Strictly scoped to Meta Muse, Google Antigravity, Claude, and Gemini. Taps Voice Mode and End Call buttons on your behalf when triggered from Android Auto or the companion panel. Cannot inspect or interact with any other app.</string>
 </resources>

@@ -5,39 +5,67 @@ import android.content.Intent
 import com.petein3d.museauto.accessibility.MuseAccessibilityService
 
 /**
- * Central command orchestrator invoked by:
- * - Android Auto Media Controller (steering wheel & Now Playing bar)
- * - Android Auto Car App Library Dashboard (GridTemplate tiles)
+ * Central multi-AI orchestrator invoked by:
+ * - Android Auto Media Controller (steering wheel Skip/Play/Pause/Mic buttons)
+ * - Android Auto Car App Library Dashboard (1-tap tiles for Muse, Antigravity, Claude, Gemini)
  * - Phone companion test panel & media notification
  */
 object MuseController {
 
-    fun toggleVoiceMode(context: Context): String {
+    fun selectAgent(context: Context, agent: AiAgent): String {
+        val appContext = context.applicationContext
+        MuseConfig.setSelectedAgent(appContext, agent)
+        MuseState.update { it.copy(selectedAgent = agent) }
+        val msg = "Selected ${agent.displayName}"
+        MuseState.setStatus(msg)
+        return msg
+    }
+
+    fun cycleAgent(context: Context, forward: Boolean = true): AiAgent {
         val appContext = context.applicationContext
         MuseState.refreshPackageStatus(appContext)
-        if (!MuseState.snapshot.value.museInstalled) {
-            val msg = "Meta Muse (${MuseConfig.MUSE_PACKAGE}) is not installed"
+        val snap = MuseState.snapshot.value
+        val candidates = AiAgent.entries.filter { snap.isInstalled(it) }.ifEmpty { AiAgent.entries }
+        val currentIdx = candidates.indexOf(snap.selectedAgent).takeIf { it >= 0 } ?: 0
+        val nextIdx = if (forward) {
+            (currentIdx + 1) % candidates.size
+        } else {
+            (currentIdx - 1 + candidates.size) % candidates.size
+        }
+        val next = candidates[nextIdx]
+        selectAgent(appContext, next)
+        return next
+    }
+
+    fun toggleVoiceMode(context: Context, agent: AiAgent = MuseState.snapshot.value.selectedAgent): String {
+        val appContext = context.applicationContext
+        MuseState.refreshPackageStatus(appContext)
+        MuseConfig.setSelectedAgent(appContext, agent)
+        MuseState.update { it.copy(selectedAgent = agent) }
+
+        val snap = MuseState.snapshot.value
+        if (!snap.isInstalled(agent)) {
+            val msg = "${agent.displayName} (${agent.packageName}) is not installed"
             MuseState.setStatus(msg)
             return msg
         }
 
         if (!MuseAccessibilityService.isConnected()) {
-            launchMuseApp(appContext)
-            val msg = "Opened Meta Muse — enable Accessibility service for 1-tap Voice Mode"
+            launchAgentApp(appContext, agent)
+            val msg = "Opened ${agent.displayName} — enable Accessibility for 1-tap voice"
             MuseState.setStatus(msg)
             return msg
         }
 
-        // If already active, try ending immediately; otherwise launch Muse & tap Voice
-        val isActive = MuseState.snapshot.value.voiceActive
-        launchMuseApp(appContext)
-        val ok = if (isActive) {
-            MuseAccessibilityService.requestEndVoice()
+        val isThisAgentActive = snap.activeVoiceAgent == agent
+        launchAgentApp(appContext, agent)
+        val ok = if (isThisAgentActive) {
+            MuseAccessibilityService.requestEndVoice(agent)
         } else {
-            MuseAccessibilityService.requestToggleVoice()
+            MuseAccessibilityService.requestToggleVoice(agent)
         }
         val msg = if (ok) {
-            if (isActive) "Ending Muse Voice Mode…" else "Toggling Muse Voice Mode…"
+            if (isThisAgentActive) "Ending ${agent.displayName} voice…" else "Starting ${agent.displayName} voice…"
         } else {
             "Accessibility controller unavailable"
         }
@@ -45,39 +73,46 @@ object MuseController {
         return msg
     }
 
-    fun startVoiceMode(context: Context): String {
+    fun startVoiceMode(context: Context, agent: AiAgent = MuseState.snapshot.value.selectedAgent): String {
         val appContext = context.applicationContext
         MuseState.refreshPackageStatus(appContext)
-        if (!MuseState.snapshot.value.museInstalled) {
-            val msg = "Meta Muse (${MuseConfig.MUSE_PACKAGE}) is not installed"
+        MuseConfig.setSelectedAgent(appContext, agent)
+        MuseState.update { it.copy(selectedAgent = agent) }
+
+        if (!MuseState.snapshot.value.isInstalled(agent)) {
+            val msg = "${agent.displayName} (${agent.packageName}) is not installed"
             MuseState.setStatus(msg)
             return msg
         }
 
-        launchMuseApp(appContext)
-        return if (MuseAccessibilityService.requestStartVoice()) {
-            val msg = "Starting Muse Voice Mode…"
+        launchAgentApp(appContext, agent)
+        return if (MuseAccessibilityService.requestStartVoice(agent)) {
+            val msg = "Starting ${agent.displayName} voice…"
             MuseState.setStatus(msg)
             msg
         } else {
-            val msg = "Opened Meta Muse — enable Accessibility for auto Voice tap"
+            val msg = "Opened ${agent.displayName} — enable Accessibility for auto Voice tap"
             MuseState.setStatus(msg)
             msg
         }
     }
 
-    fun endVoiceMode(context: Context): String {
+    fun endVoiceMode(context: Context, agent: AiAgent? = null): String {
         val appContext = context.applicationContext
-        if (MuseAccessibilityService.requestEndVoice()) {
-            launchMuseApp(appContext)
-            val msg = "Hanging up Muse Voice Mode…"
+        val target = agent
+            ?: MuseState.snapshot.value.activeVoiceAgent
+            ?: MuseState.snapshot.value.selectedAgent
+
+        if (MuseAccessibilityService.requestEndVoice(target)) {
+            launchAgentApp(appContext, target)
+            val msg = "Hanging up ${target.displayName}…"
             MuseState.setStatus(msg)
             return msg
         }
         AudioRouter.setMicMuted(appContext, false)
         AudioRouter.resetCommunicationDevice(appContext)
-        MuseState.update { it.copy(voiceActive = false) }
-        val msg = "Reset audio state (enable Accessibility to tap End Call in Muse)"
+        MuseState.update { it.copy(activeVoiceAgent = null) }
+        val msg = "Reset audio state (enable Accessibility to tap End in ${target.shortName})"
         MuseState.setStatus(msg)
         return msg
     }
@@ -91,44 +126,45 @@ object MuseController {
     fun refreshCarAudioRoute(context: Context): String =
         AudioRouter.routeToCarCommunicationDevice(context.applicationContext)
 
-    fun openMuseOnly(context: Context): Boolean {
-        val launched = launchMuseApp(context.applicationContext)
+    fun openAgentOnly(context: Context, agent: AiAgent = MuseState.snapshot.value.selectedAgent): Boolean {
+        val appContext = context.applicationContext
+        MuseConfig.setSelectedAgent(appContext, agent)
+        MuseState.update { it.copy(selectedAgent = agent) }
+        val launched = launchAgentApp(appContext, agent)
         MuseState.setStatus(
-            if (launched) "Launched Meta Muse" else "Could not launch Meta Muse — check installation"
+            if (launched) "Launched ${agent.displayName}" else "${agent.displayName} is not installed"
         )
         return launched
     }
 
-    /**
-     * Launches Meta Muse using the ungated ACTION_ASSIST intent first (proven fast path
-     * for com.facebook.aura), falling back to the standard launcher intent.
-     */
-    private fun launchMuseApp(context: Context): Boolean {
-        val assistIntent = Intent(Intent.ACTION_ASSIST).apply {
-            setPackage(MuseConfig.MUSE_PACKAGE)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        }
-        val assistResolved = runCatching {
-            context.packageManager.resolveActivity(assistIntent, 0) != null
-        }.getOrDefault(false)
-
-        if (assistResolved) {
-            val ok = runCatching {
-                context.startActivity(assistIntent)
-                true
+    private fun launchAgentApp(context: Context, agent: AiAgent): Boolean {
+        if (agent.preferAssistIntent) {
+            val assistIntent = Intent(Intent.ACTION_ASSIST).apply {
+                setPackage(agent.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            val assistResolved = runCatching {
+                context.packageManager.resolveActivity(assistIntent, 0) != null
             }.getOrDefault(false)
-            if (ok) {
-                MuseState.log("Fired ACTION_ASSIST → ${MuseConfig.MUSE_PACKAGE}")
-                return true
+
+            if (assistResolved) {
+                val ok = runCatching {
+                    context.startActivity(assistIntent)
+                    true
+                }.getOrDefault(false)
+                if (ok) {
+                    MuseState.log("Fired ACTION_ASSIST → ${agent.displayName} (${agent.packageName})")
+                    return true
+                }
             }
         }
 
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(MuseConfig.MUSE_PACKAGE)
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(agent.packageName)
             ?: return false
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return runCatching {
             context.startActivity(launchIntent)
-            MuseState.log("Fired launch intent → ${MuseConfig.MUSE_PACKAGE}")
+            MuseState.log("Launched ${agent.displayName} (${agent.packageName})")
             true
         }.getOrDefault(false)
     }

@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Required on Android 11+ so we can query & launch Meta Muse -->
+    <!-- Required on Android 11+ to query & launch Muse, Antigravity, Claude, and Gemini -->
     <queries>
         <package android:name="com.facebook.aura" />
+        <package android:name="com.google.android.apps.antigravity" />
+        <package android:name="com.anthropic.claude" />
+        <package android:name="com.google.android.apps.bard" />
         <intent>
             <action android:name="android.intent.action.ASSIST" />
         </intent>
@@ -56,7 +59,7 @@
             </intent-filter>
         </service>
 
-        <!-- Android Auto Interface 2: Car App Library IoT Dashboard (Muse + future Hue tiles) -->
+        <!-- Android Auto Interface 2: Car App Library IoT Dashboard (Muse + Antigravity + Claude + Gemini + Hue) -->
         <service
             android:name=".car.MuseCarAppService"
             android:exported="true"
@@ -67,7 +70,7 @@
             </intent-filter>
         </service>
 
-        <!-- Scoped Accessibility Service locked exclusively to Meta Muse (com.facebook.aura) -->
+        <!-- Scoped Accessibility Service locked exclusively to the 4 allowlisted AI apps -->
         <service
             android:name=".accessibility.MuseAccessibilityService"
             android:exported="false"

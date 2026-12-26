@@ -1,6 +1,6 @@
 package com.petein3d.museauto.accessibility
 
-import com.petein3d.museauto.core.MuseConfig
+import com.petein3d.museauto.core.AiAgent
 
 data class NodeSnapshot(
     val index: Int,
@@ -19,44 +19,47 @@ data class NodeSnapshot(
 }
 
 /**
- * Pure Kotlin matching engine for locating Meta Muse's Voice Mode start and hang-up controls.
- * Kept independent of Android AccessibilityNodeInfo so matching rules are fully unit-testable.
+ * Pure Kotlin matching engine for locating Voice Mode start and hang-up controls across
+ * Meta Muse, Google Antigravity, Claude, and Gemini Live.
  */
 object MuseNodeMatcher {
 
     private val EXCLUDED_FOR_START = listOf(
-        "mute", "unmute", "end", "hang", "disconnect", "leave", "settings", "history", "delete"
+        "mute", "unmute", "end", "hang", "disconnect", "leave", "settings", "history", "delete", "clear"
     )
 
     private val EXCLUDED_FOR_HANGUP = listOf(
-        "mute", "unmute", "speaker", "bluetooth", "audio", "camera", "video", "caption"
+        "mute", "unmute", "speaker", "bluetooth", "audio", "camera", "video", "caption", "share"
     )
 
     fun isVoiceSessionActive(
+        agent: AiAgent,
         nodes: List<NodeSnapshot>,
         customHangupLabels: List<String> = emptyList()
-    ): Boolean = findHangupTarget(nodes, customHangupLabels) != null
+    ): Boolean = findHangupTarget(agent, nodes, customHangupLabels) != null
 
     fun findStartVoiceTarget(
+        agent: AiAgent,
         nodes: List<NodeSnapshot>,
         customVoiceLabels: List<String> = emptyList()
     ): NodeSnapshot? {
         return findBestMatch(
             nodes = nodes,
             customTerms = customVoiceLabels,
-            defaultTerms = MuseConfig.DEFAULT_VOICE_LABELS,
+            defaultTerms = agent.defaultVoiceLabels,
             excludedTerms = EXCLUDED_FOR_START
         )
     }
 
     fun findHangupTarget(
+        agent: AiAgent,
         nodes: List<NodeSnapshot>,
         customHangupLabels: List<String> = emptyList()
     ): NodeSnapshot? {
         return findBestMatch(
             nodes = nodes,
             customTerms = customHangupLabels,
-            defaultTerms = MuseConfig.DEFAULT_HANGUP_LABELS,
+            defaultTerms = agent.defaultHangupLabels,
             excludedTerms = EXCLUDED_FOR_HANGUP
         )
     }
@@ -129,12 +132,13 @@ object MuseNodeMatcher {
         return Regex("(^|[^a-z0-9])$escaped($|[^a-z0-9])").containsMatchIn(haystack)
     }
 
-    fun formatNodeDump(nodes: List<NodeSnapshot>): String {
+    fun formatNodeDump(agent: AiAgent, nodes: List<NodeSnapshot>): String {
         val interesting = nodes.filter {
             it.clickable || it.contentDescription.isNotBlank() || it.text.isNotBlank()
         }
-        if (interesting.isEmpty()) return "No labeled or clickable nodes found in Meta Muse."
-        return interesting.take(40).joinToString("\n") { node ->
+        if (interesting.isEmpty()) return "No labeled or clickable nodes found in ${agent.displayName}."
+        val header = "=== ${agent.displayName} (${agent.packageName}) ===\n"
+        return header + interesting.take(45).joinToString("\n") { node ->
             val clickTag = if (node.clickable) "[CLICK]" else "[VIEW]"
             val desc = node.contentDescription.ifBlank { "-" }
             val text = node.text.ifBlank { "-" }

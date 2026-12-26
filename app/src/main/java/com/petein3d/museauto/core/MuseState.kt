@@ -12,18 +12,22 @@ import java.util.Date
 import java.util.Locale
 
 data class MuseSnapshot(
-    val museInstalled: Boolean = false,
+    val selectedAgent: AiAgent = AiAgent.MUSE,
+    val activeVoiceAgent: AiAgent? = null,
+    val installedAgents: Set<AiAgent> = emptySet(),
     val accessibilityConnected: Boolean = false,
     val mediaServiceRunning: Boolean = false,
     val carConnected: Boolean = false,
-    val voiceActive: Boolean = false,
     val micMuted: Boolean = false,
     val audioRouteLabel: String = "Default",
-    val statusLine: String = "Ready — Tap Talk to start Muse Voice Mode",
-    val captureNextMuseDump: Boolean = false,
+    val statusLine: String = "Ready — Pick Muse, Antigravity, Claude, or Gemini",
+    val captureTargetAgent: AiAgent? = null,
     val lastNodeDump: String = "",
     val eventLog: List<String> = emptyList()
-)
+) {
+    val voiceActive: Boolean get() = activeVoiceAgent != null
+    fun isInstalled(agent: AiAgent): Boolean = installedAgents.contains(agent)
+}
 
 object MuseState {
     private const val MAX_LOG_ENTRIES = 60
@@ -55,21 +59,31 @@ object MuseState {
     }
 
     fun refreshPackageStatus(context: Context) {
-        val installed = try {
+        val installed = AiAgent.entries.filter { isPackageInstalled(context, it.packageName) }.toSet()
+        val persisted = MuseConfig.getSelectedAgent(context)
+        _snapshot.update { current ->
+            current.copy(
+                selectedAgent = persisted,
+                installedAgents = installed
+            )
+        }
+    }
+
+    private fun isPackageInstalled(context: Context, packageName: String): Boolean {
+        return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.getPackageInfo(
-                    MuseConfig.MUSE_PACKAGE,
+                    packageName,
                     PackageManager.PackageInfoFlags.of(0)
                 )
             } else {
                 @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(MuseConfig.MUSE_PACKAGE, 0)
+                context.packageManager.getPackageInfo(packageName, 0)
             }
             true
         } catch (_: Throwable) {
             false
         }
-        _snapshot.update { it.copy(museInstalled = installed) }
     }
 
     internal fun resetForTest() {

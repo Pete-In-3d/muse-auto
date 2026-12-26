@@ -16,6 +16,7 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.petein3d.museauto.R
+import com.petein3d.museauto.core.AiAgent
 import com.petein3d.museauto.core.MuseController
 import com.petein3d.museauto.core.MuseSnapshot
 import com.petein3d.museauto.core.MuseState
@@ -29,9 +30,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * Driving-safe IoT GridTemplate dashboard for Android Auto.
- * Combines 1-tap Meta Muse voice controls with an extensible smart-home row ready for
- * Philips Hue Bridge tiles in Phase 2.
+ * Driving-safe IoT GridTemplate dashboard for Android Auto ("AI Auto Hub").
+ * Gives 1-tap access to Meta Muse, Google Antigravity, Claude, and Gemini Live,
+ * plus Mic Mute, Car Bluetooth SCO fix, and top-strip Hue Bridge quick action.
  */
 class MuseDashboardScreen(carContext: CarContext) : Screen(carContext) {
 
@@ -45,7 +46,7 @@ class MuseDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 stateJob?.cancel()
                 stateJob = screenScope.launch {
                     MuseState.snapshot.collectLatest { snap ->
-                        val key = "${snap.voiceActive}|${snap.micMuted}|${snap.audioRouteLabel}|${snap.accessibilityConnected}"
+                        val key = "${snap.selectedAgent}|${snap.activeVoiceAgent}|${snap.micMuted}|${snap.audioRouteLabel}|${snap.installedAgents.size}|${snap.accessibilityConnected}"
                         if (key != lastRenderedKey) {
                             lastRenderedKey = key
                             invalidate()
@@ -69,33 +70,41 @@ class MuseDashboardScreen(carContext: CarContext) : Screen(carContext) {
         val snap: MuseSnapshot = MuseState.snapshot.value
         val listBuilder = ItemList.Builder()
 
-        // 1. Talk / Hang Up primary tile
-        listBuilder.addItem(
-            GridItem.Builder()
-                .setTitle(if (snap.voiceActive) "Hang Up Muse" else "Talk to Muse")
-                .setText(
-                    when {
-                        snap.voiceActive -> "Voice Active"
-                        snap.accessibilityConnected -> "1-Tap Voice Mode"
-                        else -> "Opens Muse"
-                    }
-                )
-                .setImage(
-                    tintedIcon(
-                        if (snap.voiceActive) R.drawable.ic_call_end else R.drawable.ic_mic,
-                        if (snap.voiceActive) CarColor.RED else CarColor.GREEN
-                    ),
-                    GridItem.IMAGE_TYPE_ICON
-                )
-                .setOnClickListener {
-                    val msg = MuseController.toggleVoiceMode(carContext)
-                    CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
-                    invalidate()
-                }
-                .build()
-        )
+        // Tiles 1–4: One-tap voice launchers for Muse, Antigravity, Claude, and Gemini
+        for (agent in AiAgent.entries) {
+            val isActive = snap.activeVoiceAgent == agent
+            val isSelected = snap.selectedAgent == agent
+            val installed = snap.isInstalled(agent)
 
-        // 2. Mute / Unmute Microphone tile
+            val subtitle = when {
+                isActive -> "Live · Tap to End"
+                !installed -> "Not Installed"
+                isSelected -> "Selected · Talk"
+                else -> "Tap to Talk"
+            }
+
+            val iconRes = if (isActive) R.drawable.ic_call_end else agent.iconRes
+            val color = when {
+                isActive -> CarColor.RED
+                !installed -> CarColor.DEFAULT
+                else -> defaultCarColor(agent)
+            }
+
+            listBuilder.addItem(
+                GridItem.Builder()
+                    .setTitle(agent.displayName)
+                    .setText(subtitle)
+                    .setImage(tintedIcon(iconRes, color), GridItem.IMAGE_TYPE_ICON)
+                    .setOnClickListener {
+                        val msg = MuseController.toggleVoiceMode(carContext, agent)
+                        CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
+                        invalidate()
+                    }
+                    .build()
+            )
+        }
+
+        // Tile 5: Mute / Unmute Microphone
         listBuilder.addItem(
             GridItem.Builder()
                 .setTitle(if (snap.micMuted) "Unmute Mic" else "Mute Mic")
@@ -103,7 +112,7 @@ class MuseDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 .setImage(
                     tintedIcon(
                         if (snap.micMuted) R.drawable.ic_mic_off else R.drawable.ic_mic,
-                        if (snap.micMuted) CarColor.YELLOW else CarColor.BLUE
+                        if (snap.micMuted) CarColor.YELLOW else CarColor.GREEN
                     ),
                     GridItem.IMAGE_TYPE_ICON
                 )
@@ -119,7 +128,7 @@ class MuseDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 .build()
         )
 
-        // 3. Fix Car Audio (BT SCO) tile
+        // Tile 6: Car Audio (BT SCO) Fix
         listBuilder.addItem(
             GridItem.Builder()
                 .setTitle("Car Audio (SCO)")
@@ -136,45 +145,6 @@ class MuseDashboardScreen(carContext: CarContext) : Screen(carContext) {
                 .build()
         )
 
-        // 4. Open Meta Muse tile
-        listBuilder.addItem(
-            GridItem.Builder()
-                .setTitle("Open Muse")
-                .setText(if (snap.museInstalled) "Launch App" else "Not Installed")
-                .setImage(
-                    tintedIcon(R.drawable.ic_muse_spark, CarColor.PRIMARY),
-                    GridItem.IMAGE_TYPE_ICON
-                )
-                .setOnClickListener {
-                    val ok = MuseController.openMuseOnly(carContext)
-                    CarToast.makeText(
-                        carContext,
-                        if (ok) "Opening Meta Muse" else "Meta Muse not installed",
-                        CarToast.LENGTH_SHORT
-                    ).show()
-                }
-                .build()
-        )
-
-        // 5+. Extensible Smart Home / Hue Bridge quick-action tiles (up to 6 total items on grid)
-        for (quickAction in SmartHomeRegistry.getActions().take(2)) {
-            listBuilder.addItem(
-                GridItem.Builder()
-                    .setTitle(quickAction.title)
-                    .setText(quickAction.subtitle)
-                    .setImage(
-                        tintedIcon(quickAction.iconRes, CarColor.YELLOW),
-                        GridItem.IMAGE_TYPE_ICON
-                    )
-                    .setOnClickListener {
-                        val msg = quickAction.onTrigger(carContext)
-                        CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
-                        invalidate()
-                    }
-                    .build()
-            )
-        }
-
         val actionStripBuilder = ActionStrip.Builder()
         if (snap.voiceActive) {
             actionStripBuilder.addAction(
@@ -189,24 +159,35 @@ class MuseDashboardScreen(carContext: CarContext) : Screen(carContext) {
                     .build()
             )
         } else {
-            actionStripBuilder.addAction(
-                Action.Builder()
-                    .setTitle("Sync")
-                    .setOnClickListener {
-                        MuseState.refreshPackageStatus(carContext)
-                        invalidate()
-                        CarToast.makeText(carContext, "Status synced", CarToast.LENGTH_SHORT).show()
-                    }
-                    .build()
-            )
+            val hueAction = SmartHomeRegistry.getActions().firstOrNull()
+            if (hueAction != null) {
+                actionStripBuilder.addAction(
+                    Action.Builder()
+                        .setTitle(hueAction.title)
+                        .setIcon(tintedIcon(hueAction.iconRes, CarColor.YELLOW))
+                        .setOnClickListener {
+                            val msg = hueAction.onTrigger(carContext)
+                            CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
+                            invalidate()
+                        }
+                        .build()
+                )
+            }
         }
 
         return GridTemplate.Builder()
-            .setTitle("Muse Auto Hub")
+            .setTitle("AI Auto Hub")
             .setHeaderAction(Action.APP_ICON)
             .setSingleList(listBuilder.build())
             .setActionStrip(actionStripBuilder.build())
             .build()
+    }
+
+    private fun defaultCarColor(agent: AiAgent): CarColor = when (agent) {
+        AiAgent.MUSE -> CarColor.BLUE
+        AiAgent.ANTIGRAVITY -> CarColor.GREEN
+        AiAgent.CLAUDE -> CarColor.YELLOW
+        AiAgent.GEMINI -> CarColor.PRIMARY
     }
 
     private fun tintedIcon(@DrawableRes resId: Int, color: CarColor): CarIcon {

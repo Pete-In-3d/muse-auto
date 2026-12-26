@@ -5,14 +5,14 @@ import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.petein3d.museauto.core.AiAgent
 import com.petein3d.museauto.core.AudioRouter
 import com.petein3d.museauto.core.MuseConfig
 import com.petein3d.museauto.core.MuseState
 
 /**
- * Narrowly scoped AccessibilityService restricted both in XML and at runtime to
- * Meta Muse (com.facebook.aura). Taps the Muse Voice Mode or Hang-Up button when
- * explicitly requested by Android Auto or the Muse Auto control panel.
+ * Narrowly scoped AccessibilityService restricted both in XML and at runtime strictly to
+ * the 4 allowlisted AI apps: Meta Muse, Google Antigravity, Claude, and Gemini.
  */
 class MuseAccessibilityService : AccessibilityService() {
 
@@ -25,16 +25,18 @@ class MuseAccessibilityService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var pendingAction: PendingAction = PendingAction.NONE
+    private var pendingAgent: AiAgent = AiAgent.MUSE
     private var pendingDeadlineMs: Long = 0L
 
     private val retryRunnable = object : Runnable {
         override fun run() {
             if (pendingAction == PendingAction.NONE) return
             if (System.currentTimeMillis() > pendingDeadlineMs) {
-                val expired = pendingAction
+                val expiredAction = pendingAction
+                val agent = pendingAgent
                 pendingAction = PendingAction.NONE
                 MuseState.setStatus(
-                    "Timed out finding Muse ${if (expired == PendingAction.END_VOICE) "hang-up" else "voice"} button — use Capture UI Nodes in app"
+                    "Timed out finding ${agent.shortName} ${if (expiredAction == PendingAction.END_VOICE) "hang-up" else "voice"} button — use Capture UI in app"
                 )
                 return
             }
@@ -48,44 +50,45 @@ class MuseAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         MuseState.update { it.copy(accessibilityConnected = true) }
-        MuseState.log("Accessibility controller connected (scoped strictly to ${MuseConfig.MUSE_PACKAGE})")
+        MuseState.log("AI Accessibility controller connected (scoped to Muse, Antigravity, Claude, Gemini)")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
-        // Defense-in-depth: never inspect or act on any package other than Meta Muse.
-        if (pkg != MuseConfig.MUSE_PACKAGE) return
+        // Defense-in-depth: never inspect or act on any package outside the 4 AI apps.
+        val agent = AiAgent.fromPackage(pkg) ?: return
 
-        val root = findMuseRootNode() ?: return
-        try {
-            val collected = collectNodes(root)
-            val snapshots = collected.map { it.first }
+        val root = findAgentRootNode(agent) ?: return
+        val collected = collectNodes(root)
+        val snapshots = collected.map { it.first }
 
-            // Update live voice-active indicator whenever Meta Muse is visible
-            val customHangup = MuseConfig.getCustomHangupLabels(this)
-            val activeNow = MuseNodeMatcher.isVoiceSessionActive(snapshots, customHangup)
-            if (MuseState.snapshot.value.voiceActive != activeNow) {
-                MuseState.update { it.copy(voiceActive = activeNow) }
-                MuseState.log(if (activeNow) "Detected active Muse Voice session" else "Muse Voice session idle")
+        // Update live voice-active indicator for this AI window
+        val customHangup = MuseConfig.getCustomHangupLabels(this, agent)
+        val activeNow = MuseNodeMatcher.isVoiceSessionActive(agent, snapshots, customHangup)
+        val currentActive = MuseState.snapshot.value.activeVoiceAgent
+        if (activeNow && currentActive != agent) {
+            MuseState.update { it.copy(activeVoiceAgent = agent) }
+            MuseState.log("Detected active ${agent.displayName} voice session")
+        } else if (!activeNow && currentActive == agent) {
+            MuseState.update { it.copy(activeVoiceAgent = null) }
+            MuseState.log("${agent.displayName} voice session idle")
+        }
+
+        // Optional one-shot UI node capture for troubleshooting label changes
+        val captureTarget = MuseState.snapshot.value.captureTargetAgent
+        if (captureTarget == agent) {
+            val dump = MuseNodeMatcher.formatNodeDump(agent, snapshots)
+            MuseState.update {
+                it.copy(
+                    captureTargetAgent = null,
+                    lastNodeDump = dump
+                )
             }
+            MuseState.setStatus("Captured ${snapshots.size} UI nodes from ${agent.displayName}")
+        }
 
-            // Optional one-shot UI node capture for troubleshooting label changes
-            if (MuseState.snapshot.value.captureNextMuseDump) {
-                val dump = MuseNodeMatcher.formatNodeDump(snapshots)
-                MuseState.update {
-                    it.copy(
-                        captureNextMuseDump = false,
-                        lastNodeDump = dump
-                    )
-                }
-                MuseState.setStatus("Captured ${snapshots.size} UI nodes from Meta Muse")
-            }
-
-            if (pendingAction != PendingAction.NONE) {
-                executeAgainstNodes(collected)
-            }
-        } finally {
-            // Do not recycle root on API 34+ (no-op / deprecated), keep clean
+        if (pendingAction != PendingAction.NONE && pendingAgent == agent) {
+            executeAgainstNodes(agent, collected)
         }
     }
 
@@ -101,8 +104,9 @@ class MuseAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    fun queueAction(action: PendingAction) {
+    fun queueAction(agent: AiAgent, action: PendingAction) {
         handler.post {
+            pendingAgent = agent
             pendingAction = action
             pendingDeadlineMs = System.currentTimeMillis() + ACTION_TIMEOUT_MS
             handler.removeCallbacks(retryRunnable)
@@ -113,22 +117,25 @@ class MuseAccessibilityService : AccessibilityService() {
     }
 
     private fun tryExecutePendingAction(): Boolean {
-        val root = findMuseRootNode() ?: return false
+        val root = findAgentRootNode(pendingAgent) ?: return false
         val collected = collectNodes(root)
-        return executeAgainstNodes(collected)
+        return executeAgainstNodes(pendingAgent, collected)
     }
 
-    private fun executeAgainstNodes(collected: List<Pair<NodeSnapshot, AccessibilityNodeInfo>>): Boolean {
+    private fun executeAgainstNodes(
+        agent: AiAgent,
+        collected: List<Pair<NodeSnapshot, AccessibilityNodeInfo>>
+    ): Boolean {
         val action = pendingAction
         if (action == PendingAction.NONE) return true
 
         val snapshots = collected.map { it.first }
-        val customVoice = MuseConfig.getCustomVoiceLabels(this)
-        val customHangup = MuseConfig.getCustomHangupLabels(this)
+        val customVoice = MuseConfig.getCustomVoiceLabels(this, agent)
+        val customHangup = MuseConfig.getCustomHangupLabels(this, agent)
 
         val resolvedAction = when (action) {
             PendingAction.TOGGLE_VOICE -> {
-                if (MuseNodeMatcher.isVoiceSessionActive(snapshots, customHangup)) {
+                if (MuseNodeMatcher.isVoiceSessionActive(agent, snapshots, customHangup)) {
                     PendingAction.END_VOICE
                 } else {
                     PendingAction.START_VOICE
@@ -138,8 +145,8 @@ class MuseAccessibilityService : AccessibilityService() {
         }
 
         val targetSnapshot = when (resolvedAction) {
-            PendingAction.START_VOICE -> MuseNodeMatcher.findStartVoiceTarget(snapshots, customVoice)
-            PendingAction.END_VOICE -> MuseNodeMatcher.findHangupTarget(snapshots, customHangup)
+            PendingAction.START_VOICE -> MuseNodeMatcher.findStartVoiceTarget(agent, snapshots, customVoice)
+            PendingAction.END_VOICE -> MuseNodeMatcher.findHangupTarget(agent, snapshots, customHangup)
             else -> null
         } ?: return false
 
@@ -151,17 +158,17 @@ class MuseAccessibilityService : AccessibilityService() {
             handler.removeCallbacks(retryRunnable)
             when (resolvedAction) {
                 PendingAction.START_VOICE -> {
-                    MuseState.update { it.copy(voiceActive = true) }
-                    MuseState.setStatus("Muse Voice Mode started (tapped: ${targetSnapshot.combinedLabel})")
+                    MuseState.update { it.copy(activeVoiceAgent = agent, selectedAgent = agent) }
+                    MuseState.setStatus("${agent.displayName} voice started (tapped: ${targetSnapshot.combinedLabel})")
                     if (MuseConfig.isAutoRouteScoEnabled(this)) {
                         handler.postDelayed({ AudioRouter.routeToCarCommunicationDevice(this) }, 650L)
                     }
                 }
                 PendingAction.END_VOICE -> {
-                    MuseState.update { it.copy(voiceActive = false) }
+                    MuseState.update { it.copy(activeVoiceAgent = null) }
                     AudioRouter.setMicMuted(this, false)
                     AudioRouter.resetCommunicationDevice(this)
-                    MuseState.setStatus("Muse Voice Mode ended (tapped: ${targetSnapshot.combinedLabel})")
+                    MuseState.setStatus("${agent.displayName} voice ended (tapped: ${targetSnapshot.combinedLabel})")
                 }
                 else -> Unit
             }
@@ -185,14 +192,14 @@ class MuseAccessibilityService : AccessibilityService() {
         return false
     }
 
-    private fun findMuseRootNode(): AccessibilityNodeInfo? {
+    private fun findAgentRootNode(agent: AiAgent): AccessibilityNodeInfo? {
         val active = rootInActiveWindow
-        if (active != null && active.packageName?.toString() == MuseConfig.MUSE_PACKAGE) {
+        if (active != null && active.packageName?.toString() == agent.packageName) {
             return active
         }
         for (window in windows) {
             val root = window.root ?: continue
-            if (root.packageName?.toString() == MuseConfig.MUSE_PACKAGE) {
+            if (root.packageName?.toString() == agent.packageName) {
                 return root
             }
         }
@@ -235,21 +242,21 @@ class MuseAccessibilityService : AccessibilityService() {
 
         fun isConnected(): Boolean = instance != null
 
-        fun requestToggleVoice(): Boolean {
+        fun requestToggleVoice(agent: AiAgent): Boolean {
             val svc = instance ?: return false
-            svc.queueAction(PendingAction.TOGGLE_VOICE)
+            svc.queueAction(agent, PendingAction.TOGGLE_VOICE)
             return true
         }
 
-        fun requestStartVoice(): Boolean {
+        fun requestStartVoice(agent: AiAgent): Boolean {
             val svc = instance ?: return false
-            svc.queueAction(PendingAction.START_VOICE)
+            svc.queueAction(agent, PendingAction.START_VOICE)
             return true
         }
 
-        fun requestEndVoice(): Boolean {
+        fun requestEndVoice(agent: AiAgent): Boolean {
             val svc = instance ?: return false
-            svc.queueAction(PendingAction.END_VOICE)
+            svc.queueAction(agent, PendingAction.END_VOICE)
             return true
         }
     }

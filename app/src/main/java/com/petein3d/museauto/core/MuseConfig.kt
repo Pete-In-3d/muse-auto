@@ -3,61 +3,42 @@ package com.petein3d.museauto.core
 import android.content.Context
 
 object MuseConfig {
-    const val MUSE_PACKAGE = "com.facebook.aura"
-
     private const val PREFS_NAME = "muse_auto_prefs"
-    private const val KEY_VOICE_LABELS = "custom_voice_labels"
-    private const val KEY_HANGUP_LABELS = "custom_hangup_labels"
+    private const val KEY_SELECTED_AGENT = "selected_agent"
     private const val KEY_AUTO_ROUTE_SCO = "auto_route_sco"
 
-    val DEFAULT_VOICE_LABELS = listOf(
-        "voice",
-        "talk",
-        "call",
-        "avatar",
-        "live",
-        "speak",
-        "start voice",
-        "voice mode",
-        "microphone",
-        "mic"
-    )
-
-    val DEFAULT_HANGUP_LABELS = listOf(
-        "end",
-        "hang up",
-        "hangup",
-        "disconnect",
-        "leave",
-        "stop call",
-        "end call",
-        "end voice",
-        "close voice",
-        "finish"
-    )
+    private fun voiceKey(agent: AiAgent) = "custom_voice_labels_${agent.id}"
+    private fun hangupKey(agent: AiAgent) = "custom_hangup_labels_${agent.id}"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun getCustomVoiceLabels(context: Context): List<String> =
-        parseCsv(prefs(context).getString(KEY_VOICE_LABELS, "").orEmpty())
+    fun getSelectedAgent(context: Context): AiAgent =
+        AiAgent.fromId(prefs(context).getString(KEY_SELECTED_AGENT, AiAgent.MUSE.id))
 
-    fun setCustomVoiceLabels(context: Context, csv: String) {
-        prefs(context).edit().putString(KEY_VOICE_LABELS, csv.trim()).apply()
+    fun setSelectedAgent(context: Context, agent: AiAgent) {
+        prefs(context).edit().putString(KEY_SELECTED_AGENT, agent.id).apply()
     }
 
-    fun getCustomVoiceLabelsRaw(context: Context): String =
-        prefs(context).getString(KEY_VOICE_LABELS, "").orEmpty()
+    fun getCustomVoiceLabels(context: Context, agent: AiAgent): List<String> =
+        parseCsv(getCustomVoiceLabelsRaw(context, agent))
 
-    fun getCustomHangupLabels(context: Context): List<String> =
-        parseCsv(prefs(context).getString(KEY_HANGUP_LABELS, "").orEmpty())
+    fun getCustomVoiceLabelsRaw(context: Context, agent: AiAgent): String =
+        prefs(context).getString(voiceKey(agent), "").orEmpty()
 
-    fun setCustomHangupLabels(context: Context, csv: String) {
-        prefs(context).edit().putString(KEY_HANGUP_LABELS, csv.trim()).apply()
+    fun setCustomVoiceLabels(context: Context, agent: AiAgent, csv: String) {
+        prefs(context).edit().putString(voiceKey(agent), csv.trim()).apply()
     }
 
-    fun getCustomHangupLabelsRaw(context: Context): String =
-        prefs(context).getString(KEY_HANGUP_LABELS, "").orEmpty()
+    fun getCustomHangupLabels(context: Context, agent: AiAgent): List<String> =
+        parseCsv(getCustomHangupLabelsRaw(context, agent))
+
+    fun getCustomHangupLabelsRaw(context: Context, agent: AiAgent): String =
+        prefs(context).getString(hangupKey(agent), "").orEmpty()
+
+    fun setCustomHangupLabels(context: Context, agent: AiAgent, csv: String) {
+        prefs(context).edit().putString(hangupKey(agent), csv.trim()).apply()
+    }
 
     fun isAutoRouteScoEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AUTO_ROUTE_SCO, true)

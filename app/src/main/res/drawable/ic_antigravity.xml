@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Stylized upward delta/orbit glyph for Antigravity -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,3L3.5,20h3.6l1.8,-3.8h6.2L16.9,20h3.6L12,3zM10.1,13.2L12,9.1l1.9,4.1h-3.8z" />
+</vector>

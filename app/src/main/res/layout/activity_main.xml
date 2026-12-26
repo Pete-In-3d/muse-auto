@@ -32,7 +32,7 @@
                     android:id="@+id/ivAvatar"
                     android:layout_width="68dp"
                     android:layout_height="68dp"
-                    android:contentDescription="Muse Avatar"
+                    android:contentDescription="Active AI Avatar"
                     android:scaleType="centerCrop" />
 
                 <LinearLayout
@@ -45,9 +45,9 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Muse Auto"
+                        android:text="Muse Auto · Multi-AI"
                         android:textColor="@color/muse_text"
-                        android:textSize="22sp"
+                        android:textSize="21sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -55,7 +55,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Ready — Tap Talk to start Muse Voice Mode"
+                        android:text="Ready — Pick Muse, Antigravity, Claude, or Gemini"
                         android:textColor="@color/muse_accent"
                         android:textSize="13sp" />
 
@@ -72,7 +72,7 @@
                             android:layout_height="36dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:text="Set Avatar"
+                            android:text="Muse Avatar"
                             android:textSize="12sp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -91,7 +91,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Live Health Summary Card -->
+        <!-- Active AI Selector & Parked Test Controls Card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -110,43 +110,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="SYSTEM STATUS"
-                    android:textColor="@color/muse_text_muted"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvHealthMatrix"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:fontFamily="monospace"
-                    android:lineSpacingExtra="4dp"
-                    android:textColor="@color/muse_text"
-                    android:textSize="13sp" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Parked Test Controls Card -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            app:cardBackgroundColor="@color/muse_surface"
-            app:cardCornerRadius="16dp"
-            app:strokeColor="@color/muse_surface_elevated"
-            app:strokeWidth="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="PARKED TEST PANEL"
+                    android:text="ACTIVE AI ASSISTANT (SKIP ON STEERING WHEEL CYCLES)"
                     android:textColor="@color/muse_text_muted"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -155,6 +119,62 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSelectMuse"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="6dp"
+                        android:text="Muse"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSelectAntigravity"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
+                        android:text="Antigravity"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSelectClaude"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="6dp"
+                        android:text="Claude"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSelectGemini"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="6dp"
+                        android:text="Gemini"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
                     android:orientation="horizontal">
 
                     <com.google.android.material.button.MaterialButton
@@ -210,6 +230,42 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- Live Health Summary Card -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            app:cardBackgroundColor="@color/muse_surface"
+            app:cardCornerRadius="16dp"
+            app:strokeColor="@color/muse_surface_elevated"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="SYSTEM &amp; AI APPS STATUS"
+                    android:textColor="@color/muse_text_muted"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvHealthMatrix"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="monospace"
+                    android:lineSpacingExtra="4dp"
+                    android:textColor="@color/muse_text"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
         <!-- One-Tap Setup Card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
@@ -239,7 +295,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:lineSpacingExtra="4dp"
-                    android:text="1. Grant Notifications &amp; Bluetooth permissions.\n2. Open App Info → ⋮ Allow restricted settings → Battery: Unrestricted.\n3. Enable 'Muse Auto Voice Controller' in Accessibility.\n4. In Android Auto Settings: tap Version 10× → Developer settings → Unknown sources ON.\n5. In Customize launcher: enable both 'Muse Voice' (Media) and 'Muse Auto Hub' (Dashboard)."
+                    android:text="1. Grant Notifications &amp; Bluetooth permissions.\n2. Open App Info → ⋮ Allow restricted settings → Battery: Unrestricted.\n3. Enable 'Muse Auto AI Voice Controller' in Accessibility.\n4. In Android Auto Settings: tap Version 10× → Developer settings → Unknown sources ON.\n5. In Customize launcher: enable 'AI Voice Auto' (Media) and 'AI Auto Hub' (Dashboard)."
                     android:textColor="@color/muse_text_muted"
                     android:textSize="12sp" />
 
@@ -277,7 +333,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- UI Node Inspector & Custom Matchers Card -->
+        <!-- Per-Agent UI Node Inspector & Custom Matchers Card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -294,9 +350,10 @@
                 android:padding="16dp">
 
                 <TextView
+                    android:id="@+id/tvMatcherHeader"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="MUSE UI MATCHER &amp; NODE INSPECTOR"
+                    android:text="UI MATCHER &amp; NODE INSPECTOR (META MUSE)"
                     android:textColor="@color/muse_text_muted"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -305,7 +362,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="If a Meta Muse update renames buttons, capture its UI labels and add custom matches below without rebuilding."
+                    android:text="Per-AI button overrides: pick an AI above, tap Capture UI to see its live button labels, and add custom matches below without rebuilding."
                     android:textColor="@color/muse_text_muted"
                     android:textSize="12sp" />
 
@@ -358,7 +415,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
                         android:layout_weight="1"
-                        android:text="Capture Muse UI" />
+                        android:text="Capture UI" />
                 </LinearLayout>
 
                 <TextView
@@ -369,7 +426,7 @@
                     android:background="@color/muse_bg"
                     android:fontFamily="monospace"
                     android:padding="10dp"
-                    android:text="Tap 'Capture Muse UI' to inspect clickable labels inside Meta Muse."
+                    android:text="Tap 'Capture UI' to inspect clickable labels inside the selected AI app."
                     android:textColor="@color/muse_text_muted"
                     android:textIsSelectable="true"
                     android:textSize="11sp" />
