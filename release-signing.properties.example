@@ -1,0 +1,5 @@
+# Copy to release-signing.properties (gitignored) to sign release APKs
+storeFile=muse-auto-release.jks
+storePassword=CHANGE_ME
+keyAlias=museauto
+keyPassword=CHANGE_ME

@@ -1,0 +1,33 @@
+package com.petein3d.museauto
+
+import com.petein3d.museauto.core.MuseConfig
+import com.petein3d.museauto.core.MuseState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class MuseStateTest {
+
+    @Before
+    fun setup() {
+        MuseState.resetForTest()
+    }
+
+    @Test
+    fun logBufferCapsAtSixtyEntries() {
+        repeat(75) { i ->
+            MuseState.log("Event #$i")
+        }
+        val logs = MuseState.snapshot.value.eventLog
+        assertEquals(60, logs.size)
+        assertTrue(logs.first().endsWith("Event #15"))
+        assertTrue(logs.last().endsWith("Event #74"))
+    }
+
+    @Test
+    fun parseCsvTrimsAndLowercasesLabels() {
+        val parsed = MuseConfig.parseCsv(" Orb Voice ,  , Talk Now,CALL ")
+        assertEquals(listOf("orb voice", "talk now", "call"), parsed)
+    }
+}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="muse_bg">#0B1020</color>
+    <color name="muse_surface">#151C33</color>
+    <color name="muse_surface_elevated">#1E2847</color>
+    <color name="muse_primary">#5B8CFF</color>
+    <color name="muse_primary_dark">#3663D9</color>
+    <color name="muse_accent">#38E8C6</color>
+    <color name="muse_danger">#FF5C72</color>
+    <color name="muse_warn">#FFB547</color>
+    <color name="muse_text">#F4F7FF</color>
+    <color name="muse_text_muted">#9BA7C7</color>
+    <color name="ic_launcher_bg">#111B38</color>
+</resources>
